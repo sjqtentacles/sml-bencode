@@ -54,8 +54,8 @@ val s = Bencode.encode v          (* "d3:bar4:spam3:fooi42ee" *)
 (* strict decoding of exactly one value spanning the whole input *)
 val back = Bencode.decode s       (* BDict [("bar", BStr "spam"), ("foo", BInt 42)] *)
 
-(* round trip on canonical data: decode (encode v) = v *)
-val ok = (Bencode.decode (Bencode.encode v) = v)   (* true *)
+(* round trip: decode gives the dictionary back with its keys sorted *)
+val ok = (Bencode.encode back = s)   (* true *)
 
 (* arbitrary-precision integers *)
 val big = Bencode.encode (Bencode.BInt (IntInf.pow (2, 80)))
