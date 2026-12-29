@@ -72,6 +72,37 @@ struct
       val () = message "a nested dict starts its own order"
                  ("accepted", "d1:bd1:ai1eee")
 
+      val () = Harness.section "decodeLenient: unsorted keys only"
+      fun lenient name (expected, s) =
+        Harness.check name
+          (B.decodeLenient s = expected handle B.Decode _ => false)
+      fun lenientRejects name (expected, s) =
+        Harness.checkString name
+          (expected, (ignore (B.decodeLenient s); "accepted") handle B.Decode m => m)
+      val ba = B.BDict [("b", B.BInt 1), ("a", B.BInt 2)]
+      val () = lenient "unsorted keys keep their order" (ba, "d1:bi1e1:ai2ee")
+      val () = lenient "unsorted keys in nested dicts"
+                 (B.BDict [("z", B.BList [ba]), ("c", ba)],
+                  "d1:zld1:bi1e1:ai2eee1:cd1:bi1e1:ai2eee")
+      val () = lenient "sorted keys" (B.decode "d1:ai1e1:bi2ee", "d1:ai1e1:bi2ee")
+      val () = lenient "empty dict" (B.BDict [], "de")
+      val () = Harness.checkString "encode sorts the result"
+                 ("d1:ai2e1:bi1ee",
+                  B.encode (B.decodeLenient "d1:bi1e1:ai2ee") handle B.Decode m => m)
+      val () = lenientRejects "adjacent repeat" (duplicate, "d1:ai1e1:ai2ee")
+      val () = lenientRejects "repeat apart" (duplicate, "d1:bi1e1:ai2e1:bi1ee")
+      val () = lenientRejects "repeat in a nested dict"
+                 (duplicate, "d1:bd1:xi1e1:ai1e1:xi2ee1:ai1ee")
+      val () = lenientRejects "same key at different depths"
+                 ("accepted", "d1:bd1:bi1eee")
+      val () = lenientRejects "leading zero" ("leading zero", "d1:bi03e1:ai2ee")
+      val () = lenientRejects "trailing bytes"
+                 ("trailing bytes after value", "d1:bi1e1:ai2eex")
+      val () = lenientRejects "unterminated" ("unterminated dict", "d1:bi1e1:ai2e")
+      val () = lenientRejects "key without value" ("dict key without value", "d1:bi1e1:ae")
+      val () = lenientRejects "key not a string"
+                 ("dict key must be a byte string", "d1:bi1ei1ei2ee")
+
       val () = Harness.section "over-long lengths fail the same way on every int width"
       val past = "byte string runs past end of input"
       val () = message "length 2^31-1" (past, "2147483647:")

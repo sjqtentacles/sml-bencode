@@ -13,7 +13,7 @@ so they use `IntInf.int`.
 
 ## Status
 
-- 88 assertions, green on MLton and Poly/ML.
+- 102 assertions, green on MLton and Poly/ML.
 - Basis-library only; standalone (no vendored dependencies), deterministic
   across compilers.
 - Strict, canonical codec: `encode` normalizes (sorts dict keys); `decode`
@@ -83,6 +83,8 @@ exception Encode of string
 
 (* parse exactly one value spanning the whole input; raise `Decode` otherwise *)
 val decode   : string -> bvalue
+(* `decode`, but dict keys may be in any order (some .torrent files); repeated keys are still rejected *)
+val decodeLenient : string -> bvalue
 (* canonical encoding: sorted dict keys, no leading zeros, no negative zero *)
 val encode   : bvalue -> string
 (* a Lisp-ish rendering for debugging (NOT the wire format) *)
@@ -131,7 +133,7 @@ make example     # build + run examples/demo.sml
 make clean
 ```
 
-Both compilers run the same strict-TDD suite (88 assertions), seeded with the
+Both compilers run the same strict-TDD suite (102 assertions), seeded with the
 canonical BEP 3 vectors and boundary cases:
 
 - the four spec examples (`i42e`, `4:spam`, `l4:spami42ee`,

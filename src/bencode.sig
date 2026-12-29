@@ -73,6 +73,12 @@ sig
      on malformed input (see the module comment for the full list). *)
   val decode : string -> bvalue
 
+  (* Like `decode`, but accepts dictionary keys in any order, as some .torrent
+     files have them, and keeps that order in the result. Everything else is
+     still rejected with `Decode`, repeated keys included. `encode` of the
+     result sorts the keys, so it may differ from the input. *)
+  val decodeLenient : string -> bvalue
+
   (* Canonical encoding: dict keys sorted ascending by raw byte order, integers
      without leading zeros and without a negative zero. Raises `Encode` when a
      dictionary, at any depth, has the same key twice. *)

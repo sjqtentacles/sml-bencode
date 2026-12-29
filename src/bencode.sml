@@ -26,7 +26,7 @@ struct
 
   (* A merge sort, written here so the library depends only on the
      Basis (no `ListMergeSort`, which is not portable across MLton/Poly/ML).
-     `leq` is a non-strict order. Not stable: `enc` rejects equal keys. *)
+     `leq` is a non-strict order. Not stable: callers reject equal keys. *)
   fun sortBy leq xs =
     let
       fun merge ([], ys) = ys
@@ -45,6 +45,15 @@ struct
             let val (a, b) = split xs
             in merge (sort a, sort b) end
     in sort xs end
+
+  (* Dictionary pairs in ascending raw byte order of the key. *)
+  fun sortPairs (pairs : (string * bvalue) list) =
+    sortBy (fn ((k1, _), (k2, _)) => String.compare (k1, k2) <> GREATER) pairs
+
+  (* Whether pairs sorted by `sortPairs` have the same key twice. *)
+  fun hasRepeat ((k1, _) :: (rest as (k2, _) :: _) : (string * bvalue) list) =
+        k1 = k2 orelse hasRepeat rest
+    | hasRepeat _ = false
 
   (* ---- encoding ---- *)
 
@@ -68,15 +77,9 @@ struct
     | enc (BDict pairs, acc) =
         let
           (* canonical: sort by raw byte order of the key string *)
-          val sorted =
-            sortBy
-              (fn ((k1, _), (k2, _)) => String.compare (k1, k2) <> GREATER)
-              pairs
-          fun checkUnique ((k1, _) :: (rest as (k2, _) :: _)) =
-                if k1 = k2 then raise Encode "duplicate dict key"
-                else checkUnique rest
-            | checkUnique _ = ()
-          val () = checkUnique sorted
+          val sorted = sortPairs pairs
+          val () = if hasRepeat sorted then raise Encode "duplicate dict key"
+                   else ()
           val acc = "d" :: acc
           val acc =
             List.foldl
@@ -177,39 +180,46 @@ struct
         in (str, rest) end
     end
 
-  (* Parse one value; dispatch on the leading byte. *)
-  fun parseValue ss =
+  (* Parse one value; dispatch on the leading byte. `strict` also requires
+     sorted dictionary keys. *)
+  fun parseValue strict ss =
     case peek ss of
       NONE => raise Decode "unexpected end of input"
     | SOME #"i" => parseInt (Substring.triml 1 ss)
-    | SOME #"l" => parseList (Substring.triml 1 ss, [])
-    | SOME #"d" => parseDict (Substring.triml 1 ss, [])
+    | SOME #"l" => parseList strict (Substring.triml 1 ss, [])
+    | SOME #"d" => parseDict strict (Substring.triml 1 ss, [])
     | SOME c =>
         if Char.isDigit c
         then let val (s, rest) = parseStrRaw ss in (BStr s, rest) end
         else raise Decode ("unexpected byte '" ^ String.str c ^ "'")
 
-  and parseList (ss, acc) =
+  and parseList strict (ss, acc) =
     case peek ss of
       NONE => raise Decode "unterminated list"
     | SOME #"e" => (BList (List.rev acc), Substring.triml 1 ss)
     | _ =>
-        let val (v, rest) = parseValue ss
-        in parseList (rest, v :: acc) end
+        let val (v, rest) = parseValue strict ss
+        in parseList strict (rest, v :: acc) end
 
-  and parseDict (ss, acc) =
+  and parseDict strict (ss, acc) =
     case peek ss of
       NONE => raise Decode "unterminated dict"
-    | SOME #"e" => (BDict (List.rev acc), Substring.triml 1 ss)
+    | SOME #"e" =>
+        let
+          (* strict mode has already compared each key with the one before *)
+          val () = if strict orelse not (hasRepeat (sortPairs acc)) then ()
+                   else raise Decode "duplicate dict key"
+        in (BDict (List.rev acc), Substring.triml 1 ss) end
     | SOME c =>
         if Char.isDigit c
         then
           let
             val (key, ss1) = parseStrRaw ss
             (* canonical: strictly ascending raw byte order *)
-            val () = case acc of
-                       [] => ()
-                     | (prev, _) :: _ =>
+            val () = case (strict, acc) of
+                       (false, _) => ()
+                     | (_, []) => ()
+                     | (_, (prev, _) :: _) =>
                          (case String.compare (prev, key) of
                             LESS => ()
                           | EQUAL => raise Decode "duplicate dict key"
@@ -218,16 +228,19 @@ struct
                        NONE => raise Decode "dict key without value"
                      | SOME #"e" => raise Decode "dict key without value"
                      | _ => ()
-            val (v, ss2) = parseValue ss1
-          in parseDict (ss2, (key, v) :: acc) end
+            val (v, ss2) = parseValue strict ss1
+          in parseDict strict (ss2, (key, v) :: acc) end
         else raise Decode "dict key must be a byte string"
 
-  fun decode s =
+  fun decodeWith strict s =
     let
-      val (v, rest) = parseValue (Substring.full s)
+      val (v, rest) = parseValue strict (Substring.full s)
     in
       if Substring.isEmpty rest
       then v
       else raise Decode "trailing bytes after value"
     end
+
+  val decode = decodeWith true
+  val decodeLenient = decodeWith false
 end
