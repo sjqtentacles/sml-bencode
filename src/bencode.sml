@@ -22,10 +22,11 @@ struct
     | BDict of (string * bvalue) list
 
   exception Decode of string
+  exception Encode of string
 
-  (* A stable merge sort, written here so the library depends only on the
+  (* A merge sort, written here so the library depends only on the
      Basis (no `ListMergeSort`, which is not portable across MLton/Poly/ML).
-     `leq` is a non-strict order; ties keep their original relative order. *)
+     `leq` is a non-strict order. Not stable: `enc` rejects equal keys. *)
   fun sortBy leq xs =
     let
       fun merge ([], ys) = ys
@@ -71,6 +72,11 @@ struct
             sortBy
               (fn ((k1, _), (k2, _)) => String.compare (k1, k2) <> GREATER)
               pairs
+          fun checkUnique ((k1, _) :: (rest as (k2, _) :: _)) =
+                if k1 = k2 then raise Encode "duplicate dict key"
+                else checkUnique rest
+            | checkUnique _ = ()
+          val () = checkUnique sorted
           val acc = "d" :: acc
           val acc =
             List.foldl
@@ -83,13 +89,25 @@ struct
 
   (* ---- debugging rendering ---- *)
 
+  fun quote s =
+    let
+      fun hex n = String.str (String.sub ("0123456789abcdef", n))
+      fun esc #"\"" = "\\\""
+        | esc #"\\" = "\\\\"
+        | esc c =
+            let val n = Char.ord c
+            in if n >= 0x20 andalso n <= 0x7E then String.str c
+               else "\\x" ^ hex (n div 16) ^ hex (n mod 16)
+            end
+    in "\"" ^ String.translate esc s ^ "\"" end
+
   fun toString (BInt n) = intStr n
-    | toString (BStr s) = "\"" ^ s ^ "\""
+    | toString (BStr s) = quote s
     | toString (BList xs) =
         "[" ^ String.concatWith ", " (List.map toString xs) ^ "]"
     | toString (BDict pairs) =
         "{" ^ String.concatWith ", "
-                (List.map (fn (k, v) => "\"" ^ k ^ "\": " ^ toString v) pairs)
+                (List.map (fn (k, v) => quote k ^ ": " ^ toString v) pairs)
             ^ "}"
 
   (* ---- decoding ---- *)
@@ -147,13 +165,13 @@ struct
                  SOME #":" => ()
                | _ => raise Decode "missing ':' in byte string"
       val body = Substring.triml 1 ss1
-      val len = IntInf.toInt len64
-                handle Overflow => raise Decode "length too large"
     in
-      if Substring.size body < len
+      (* compare before converting: the length may not fit in `int` *)
+      if IntInf.fromInt (Substring.size body) < len64
       then raise Decode "byte string runs past end of input"
       else
         let
+          val len = IntInf.toInt len64
           val str = Substring.string (Substring.slice (body, 0, SOME len))
           val rest = Substring.triml len body
         in (str, rest) end
@@ -188,6 +206,14 @@ struct
         then
           let
             val (key, ss1) = parseStrRaw ss
+            (* canonical: strictly ascending raw byte order *)
+            val () = case acc of
+                       [] => ()
+                     | (prev, _) :: _ =>
+                         (case String.compare (prev, key) of
+                            LESS => ()
+                          | EQUAL => raise Decode "duplicate dict key"
+                          | GREATER => raise Decode "dict keys not sorted")
             val () = case peek ss1 of
                        NONE => raise Decode "dict key without value"
                      | SOME #"e" => raise Decode "dict key without value"

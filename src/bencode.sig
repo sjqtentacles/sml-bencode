@@ -33,7 +33,8 @@
        zero; `IntInf.toString` already guarantees this);
      - dictionary keys are sorted into ascending raw byte order (by the bytes
        of the key string), independent of the order the pairs were supplied in;
-       so `encode` is a normalizing operation.
+       so `encode` is a normalizing operation. Two pairs with the same key
+       have no canonical encoding, so `encode` raises `Encode` for them.
 
    Decoding. `decode s` parses exactly ONE bencoded value that spans the whole
    of `s`. It is strict and rejects every malformed or non-canonical input by
@@ -46,10 +47,12 @@
        negative, is missing its colon, or runs past the end of the input;
      - unterminated lists or dictionaries;
      - dictionaries whose keys are not byte strings or that have a key with no
-       value.
+       value;
+     - dictionaries whose keys are not in strictly ascending raw byte order
+       (unsorted or repeated keys).
 
    `decode` and `encode` are inverses on canonical data: `decode (encode v) = v`
-   for every `v`, and `encode (decode s) = s` for every canonical string `s`. *)
+   for every `v` whose dictionaries have sorted, distinct keys, and `encode (decode s) = s` for every canonical string `s`. *)
 
 signature BENCODE =
 sig
@@ -63,15 +66,20 @@ sig
      a short human-readable description of what went wrong. *)
   exception Decode of string
 
+  (* Raised by `encode` on a dictionary that has the same key twice. *)
+  exception Encode of string
+
   (* Parse exactly one bencoded value spanning the whole input. Raises `Decode`
      on malformed input (see the module comment for the full list). *)
   val decode : string -> bvalue
 
   (* Canonical encoding: dict keys sorted ascending by raw byte order, integers
-     without leading zeros and without a negative zero. Total -- never raises. *)
+     without leading zeros and without a negative zero. Raises `Encode` when a
+     dictionary, at any depth, has the same key twice. *)
   val encode : bvalue -> string
 
   (* A human-readable, Lisp-ish rendering for debugging (NOT the wire format).
-     Strings are quoted, lists are `[...]`, dicts are `{k: v, ...}`. *)
+     Strings and keys are quoted, with `"` and `\` backslash-escaped and bytes
+     outside 0x20-0x7E written as `\xHH`; lists are `[...]`, dicts are `{k: v, ...}`. *)
   val toString : bvalue -> string
 end
