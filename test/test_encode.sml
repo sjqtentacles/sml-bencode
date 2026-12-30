@@ -51,6 +51,35 @@ struct
                                      ("a", B.BInt 1)]))
       val () = Harness.checkString "encode empty dict"
                  ("de", B.encode (B.BDict []))
+
+      val () = Harness.section "encode rejects repeated dict keys"
+      fun raisesEncode name v =
+        Harness.check name ((ignore (B.encode v); false) handle B.Encode _ => true)
+      val () = raisesEncode "adjacent repeats"
+                 (B.BDict [("k", B.BInt 1), ("k", B.BInt 2), ("k", B.BInt 3)])
+      val () = raisesEncode "repeats apart, equal values"
+                 (B.BDict [("k", B.BInt 1), ("a", B.BInt 0), ("k", B.BInt 1)])
+      val () = raisesEncode "nested dict"
+                 (B.BList [B.BDict [("a", B.BDict [("", B.BInt 1), ("", B.BInt 2)])]])
+      val () = Harness.checkString "same key at different depths is fine"
+                 ("d1:kd1:ki1eee",
+                  B.encode (B.BDict [("k", B.BDict [("k", B.BInt 1)])]))
+
+      val () = Harness.section "toString escapes strings and keys"
+      val () = Harness.checkString "plain text"
+                 ("{\"a\": [\"x y~\", -1]}",
+                  B.toString (B.BDict [("a", B.BList [B.BStr "x y~", B.BInt ~1])]))
+      val () = Harness.checkString "quote"
+                 ("[\"a\\\", \\\"b\"]", B.toString (B.BList [B.BStr "a\", \"b"]))
+      val () = Harness.check "one string is not printed like two"
+                 (B.toString (B.BList [B.BStr "a\", \"b"])
+                  <> B.toString (B.BList [B.BStr "a", B.BStr "b"]))
+      val () = Harness.checkString "backslash"
+                 ("\"\\\\x00\"", B.toString (B.BStr "\\x00"))
+      val () = Harness.checkString "bytes outside 0x20-0x7E"
+                 ("\"\\x00\\x1f\\x7f\\xff\"", B.toString (B.BStr "\000\031\127\255"))
+      val () = Harness.checkString "dict key"
+                 ("{\"\\\"\\x0a\": 1}", B.toString (B.BDict [("\"\n", B.BInt 1)]))
     in
       ()
     end

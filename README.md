@@ -13,7 +13,7 @@ so they use `IntInf.int`.
 
 ## Status
 
-- 60 assertions, green on MLton and Poly/ML.
+- 102 assertions, green on MLton and Poly/ML.
 - Basis-library only; standalone (no vendored dependencies), deterministic
   across compilers.
 - Strict, canonical codec: `encode` normalizes (sorts dict keys); `decode`
@@ -54,8 +54,8 @@ val s = Bencode.encode v          (* "d3:bar4:spam3:fooi42ee" *)
 (* strict decoding of exactly one value spanning the whole input *)
 val back = Bencode.decode s       (* BDict [("bar", BStr "spam"), ("foo", BInt 42)] *)
 
-(* round trip on canonical data: decode (encode v) = v *)
-val ok = (Bencode.decode (Bencode.encode v) = v)   (* true *)
+(* round trip: decode gives the dictionary back with its keys sorted *)
+val ok = (Bencode.encode back = s)   (* true *)
 
 (* arbitrary-precision integers *)
 val big = Bencode.encode (Bencode.BInt (IntInf.pow (2, 80)))
@@ -78,9 +78,13 @@ datatype bvalue =
 
 (* raised by `decode` on malformed or non-canonical input *)
 exception Decode of string
+(* raised by `encode` on a dictionary with the same key twice *)
+exception Encode of string
 
 (* parse exactly one value spanning the whole input; raise `Decode` otherwise *)
 val decode   : string -> bvalue
+(* `decode`, but dict keys may be in any order (some .torrent files); repeated keys are still rejected *)
+val decodeLenient : string -> bvalue
 (* canonical encoding: sorted dict keys, no leading zeros, no negative zero *)
 val encode   : bvalue -> string
 (* a Lisp-ish rendering for debugging (NOT the wire format) *)
@@ -104,15 +108,19 @@ may compare values with `=`.
 - **Canonical encoding.** `encode` is normalizing: it sorts dictionary keys by
   raw byte order (by the bytes of the key, not by length), and integers are
   emitted with no leading zeros and no negative zero (`i0e` is the only zero).
+  A dictionary with the same key twice has no canonical form: `encode` raises
+  `Encode`.
 - **Strict decoding.** `decode s` parses exactly one value that must span the
   whole of `s`. It raises `Decode` on: empty input; trailing bytes after the
   value; integers with leading zeros (`i03e`), a negative zero (`i-0e`), a lone
   sign (`i-e`), no digits (`ie`), non-digit characters, or no terminator; byte
   strings with a leading-zero length (`04:…`), a negative length, a missing
   colon, or a length that runs past the end of the input; unterminated lists or
-  dictionaries; and dictionaries whose keys are not byte strings or that have a
-  key with no value.
-- **Inverse on canonical data.** `decode (encode v) = v` for every `v`, and
+  dictionaries; and dictionaries whose keys are not byte strings, that have a
+  key with no value, or whose keys are not in strictly ascending byte order
+  (unsorted or repeated).
+- **Inverse on canonical data.** `decode (encode v) = v` for every `v` whose
+  dictionaries have sorted, distinct keys, and
   `encode (decode s) = s` for every canonical string `s`.
 
 ## Build & test
@@ -125,7 +133,7 @@ make example     # build + run examples/demo.sml
 make clean
 ```
 
-Both compilers run the same strict-TDD suite (60 assertions), seeded with the
+Both compilers run the same strict-TDD suite (102 assertions), seeded with the
 canonical BEP 3 vectors and boundary cases:
 
 - the four spec examples (`i42e`, `4:spam`, `l4:spami42ee`,
@@ -137,7 +145,7 @@ canonical BEP 3 vectors and boundary cases:
   torrent-shaped data;
 - malformed-input rejection — leading zeros, negative zero, bad/negative/
   leading-zero lengths, missing colons, unterminated containers, trailing
-  bytes, and dict keys that are not byte strings.
+  bytes, and dict keys that are not byte strings, unsorted or repeated.
 
 ## Example
 
